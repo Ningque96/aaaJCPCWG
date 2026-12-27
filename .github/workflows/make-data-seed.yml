@@ -12,11 +12,10 @@ on:
 permissions:
   contents: read
 
-timeout-minutes: 75
-
 jobs:
   seed:
     runs-on: macos-26
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 
@@ -30,21 +29,10 @@ jobs:
           (git -C device/sources/UniXNU submodule update --init --recursive --depth 1) || (git -C device/sources/UniXNU submodule update --init --recursive)
           git clone https://github.com/UniXNU/UniXNU-sm8550-common device/sources/UniXNU-sm8550-common
           git -C device/sources/UniXNU-sm8550-common checkout 23b2049fcd9e30356161def84231334fb55ecca9
-          cat > device/local.toml <<EOF
-          [[source]]
-          name = "sm8550"
-          kind = "soc"
-          local = "sources/UniXNU-sm8550-common"
-          EOF
+          printf '[[source]]\nname = "sm8550"\nkind = "soc"\nlocal = "sources/UniXNU-sm8550-common"\n' > device/local.toml
           CORE_DIR="$(cd device/sources/UniXNU && pwd)"
           DEV_DIR="$(cd device && pwd)"
-          cat > "$CORE_DIR/unixnu.local.toml" <<EOF
-          [build]
-          device = "$DEV_DIR"
-          uefi = "$DEV_DIR/firmware"
-          jobs = 8
-          target = "DEBUG"
-          EOF
+          printf '[build]\ndevice = "%s"\nuefi = "%s/firmware"\njobs = 8\ntarget = "DEBUG"\n' "$DEV_DIR" "$DEV_DIR" > "$CORE_DIR/unixnu.local.toml"
           sed -i '' 's/retries=4/retries=10/g' "$CORE_DIR/scripts/unixnu/ipsw.py" || true
           df -h .
 
