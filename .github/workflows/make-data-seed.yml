@@ -1,0 +1,71 @@
+name: make-data-seed
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/make-data-seed.yml'
+      - 'ci/**'
+
+permissions:
+  contents: read
+
+timeout-minutes: 75
+
+jobs:
+  seed:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone pinned device and upstream sources
+        run: |
+          set -e
+          git clone https://github.com/breezeczz/UniXNU-caihong device
+          git -C device checkout 83d6ea5b9251d26afcfd7d17043fa1d9a4d85dca
+          git clone https://github.com/UniXNU/UniXNU device/sources/UniXNU
+          git -C device/sources/UniXNU checkout 429d337ca53c8f88759710c4daf35bd6ff502f5f
+          (git -C device/sources/UniXNU submodule update --init --recursive --depth 1) || (git -C device/sources/UniXNU submodule update --init --recursive)
+          git clone https://github.com/UniXNU/UniXNU-sm8550-common device/sources/UniXNU-sm8550-common
+          git -C device/sources/UniXNU-sm8550-common checkout 23b2049fcd9e30356161def84231334fb55ecca9
+          cat > device/local.toml <<EOF
+          [[source]]
+          name = "sm8550"
+          kind = "soc"
+          local = "sources/UniXNU-sm8550-common"
+          EOF
+          CORE_DIR="$(cd device/sources/UniXNU && pwd)"
+          DEV_DIR="$(cd device && pwd)"
+          cat > "$CORE_DIR/unixnu.local.toml" <<EOF
+          [build]
+          device = "$DEV_DIR"
+          uefi = "$DEV_DIR/firmware"
+          jobs = 8
+          target = "DEBUG"
+          EOF
+          sed -i '' 's/retries=4/retries=10/g' "$CORE_DIR/scripts/unixnu/ipsw.py" || true
+          df -h .
+
+      - name: Install ipsw tool
+        run: |
+          brew install blacktop/tap/ipsw
+          command -v ipsw
+          ipsw version || true
+
+      - name: Generate packed Data seed (.dbr)
+        env:
+          DEVICE_DIR: ${{ github.workspace }}/device
+          UNIXNU_IPSW_JOBS: "16"
+        run: python3 ci/make_data_seed.py
+
+      - name: Upload Data seed artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-seed-dbr
+          path: |
+            device/out/ci-seed/data-linux-candidate.dbr
+            device/out/ci-seed/data-linux-candidate.dbr.json
+          if-no-files-found: error
+          retention-days: 7
